@@ -145,10 +145,11 @@ reports/     result tables (CSV) and figures
 - **Sales are not demand.** An out-of-stock day is recorded as low or zero sales, and M5 does not flag it.
 - **One season, one state.** The folds cover February to May 2016. Holiday performance is untested. The
   confidence interval does not capture variation over time.
-- **Forecasts are not refreshed.** The orders on days 0, 7 and 14 of a fold all use the forecast made on day 0.
-  A real store would update it weekly. That would let the moving average notice a stopped item selling again, so
-  the saving could be smaller.
-- **Limited tuning.** 400 rounds was the largest value tried and still the best for the chosen loss.
+- **One forecast is reused for all three orders, which may favour LightGBM.** The orders on days 0, 7 and 14 of a
+  fold all use the forecast made on day 0. A real store would update it weekly, and a refreshed moving average would
+  notice a stopped item selling again. The saving could then be smaller.
+- **Tuning stopped early.** The chosen squared-error (L2) model was still improving at 400 rounds, the largest value
+  tried, so its best setting may lie higher. Only the loss and number of rounds were tuned.
 - **Simple safety stock.** The formula assumes normal, independent daily errors, which slow-moving items violate.
 - **WRMSSE here is a reduced version** using 3 levels, not the 12 in the competition. It cannot be compared with
   the Kaggle leaderboard.
