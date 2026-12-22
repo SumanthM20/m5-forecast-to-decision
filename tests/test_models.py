@@ -44,3 +44,11 @@ def test_conformal_reaches_target_on_exchangeable_data():
     off = conformal_offsets(y, lo, hi, np.zeros(200), 0.2)[:, None]
     new = rng.normal(size=(200, 28))
     assert abs(((new >= lo - off) & (new <= hi + off)).mean() - 0.8) < 0.03
+
+
+def test_training_targets_end_on_the_fold_origin(panel):
+    panel.sales[:] = np.arange(1, panel.sales.shape[1] + 1)  # sales value encodes the day number
+    n_origins = 13
+    _, y = training_set(panel, ORIGIN, n_origins, 1.0, 0)
+    assert y.max() == ORIGIN  # last target is the origin day itself, never later
+    assert y.min() == ORIGIN - HORIZON * n_origins + 1
