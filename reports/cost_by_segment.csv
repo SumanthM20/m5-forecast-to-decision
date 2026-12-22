@@ -1,0 +1,5 @@
+segment,series_folds,ets_top_down,lightgbm,lightgbm_quantile_ss,moving_average,perfect_forecast,seasonal_naive
+falling (<0.5x half-year mean),3163,23334.01,16949.64,16817.83,23333.65,2760.99,21065.73
+no sales in last 28 days,3703,31901.82,22721.17,22160.78,31911.28,1550.24,32684.74
+rising (>1.5x half-year mean),7410,44446.82,42414.95,42666.77,44615.88,12404.24,46520.75
+stable,34508,180722.33,176127.81,175110.04,179850.34,57445.49,198213.00

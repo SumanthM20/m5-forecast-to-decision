@@ -1,0 +1,5 @@
+compared_to,saving_pct,ci_low,ci_high
+ets_top_down,7.914,6.705,8.944
+lightgbm_quantile_ss,-0.568,-0.963,-0.167
+moving_average,7.686,6.463,8.781
+seasonal_naive,13.492,12.272,14.622

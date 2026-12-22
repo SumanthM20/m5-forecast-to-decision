@@ -38,12 +38,12 @@ def safety_factor(category, costs: dict) -> np.ndarray:
     return np.array([z[c] for c in category])
 
 
-def simulate(demand, forecast, safety, initial, review: int, lead: int) -> dict:
+def simulate(demand, forecast, safety, initial, review: int, lead: int, min_level: int = 0) -> dict:
     """Simulate whole order cycles; all arrays are (n_series, horizon) except safety and initial (n_series,).
 
     Orders are placed after close on days 0, R, 2R... (day 0 = forecast origin) and are on the shelf from
     day order+L+1. Only days covered by complete cycles are returned, so every model is scored on the
-    same days and no order needs a forecast beyond the horizon.
+    same days and no order needs a forecast beyond the horizon. min_level is a floor on the order-up-to level.
     """
     cycles = (demand.shape[1] - lead) // review
     if cycles < 1:
@@ -63,6 +63,7 @@ def simulate(demand, forecast, safety, initial, review: int, lead: int) -> dict:
                 held.append(on_hand.copy())
         if t % review == 0 and t // review < cycles:
             target = np.ceil(forecast[:, t : t + lead + review].sum(axis=1) + safety - 1e-6)
+            target = np.maximum(target, min_level)
             position = on_hand + pipeline[:, t + 1 :].sum(axis=1)
             pipeline[:, t + lead + 1] += np.maximum(target - position, 0)
     return {"sold": np.stack(sold, 1), "short": np.stack(short, 1), "held": np.stack(held, 1),
@@ -78,7 +79,7 @@ def error_sigma(actual, forecast) -> np.ndarray:
 
 
 def run(panel, cfg: dict, costs: dict, safety_scale: float = 1.0) -> pd.DataFrame:
-    """One row per fold, policy and category with units and dollars. safety_scale multiplies z."""
+    """One row per fold, policy and item-store with units and dollars. safety_scale multiplies z."""
     category = panel.meta["cat_id"].to_numpy()
     review, lead = costs["review_period_days"], costs["lead_time_days"]
     span = np.sqrt(review + lead)
@@ -89,6 +90,11 @@ def run(panel, cfg: dict, costs: dict, safety_scale: float = 1.0) -> pd.DataFram
         demand = np.nan_to_num(panel.sales[:, o : o + HORIZON])
         price = panel.price[:, o : o + HORIZON]
         recent = np.nansum(panel.sales[:, o - 28 : o], axis=1) / 28
+        half_year = np.nansum(panel.sales[:, o - 182 : o], axis=1) / np.maximum(
+            (~np.isnan(panel.sales[:, o - 182 : o])).sum(axis=1), 1)
+        segment = np.select(
+            [recent == 0, recent < 0.5 * half_year, recent > 1.5 * half_year],
+            ["no sales in last 28 days", "falling (<0.5x half-year mean)", "rising (>1.5x half-year mean)"], "stable")
         initial = np.ceil(recent * costs["initial_days_of_cover"])
 
         policies = {}
@@ -101,27 +107,47 @@ def run(panel, cfg: dict, costs: dict, safety_scale: float = 1.0) -> pd.DataFram
         policies["perfect_forecast"] = (demand, np.zeros(len(demand)))
 
         for name, (forecast, safety) in policies.items():
-            sim = simulate(demand, forecast, safety, initial, review, lead)
+            sim = simulate(demand, forecast, safety, initial, review, lead, costs["min_shelf_units"])
             cu, h = unit_costs(np.nan_to_num(price[:, sim["days"]]), category, costs)
             cycle_ok = (sim["short"].reshape(len(demand), -1, review).sum(axis=2) == 0).mean(axis=1)
-            df = pd.DataFrame({
-                "category": category, "demand_units": demand[:, sim["days"]].sum(axis=1),
+            out.append(pd.DataFrame({
+                "fold": fold, "policy": name, "item_id": panel.meta["item_id"],
+                "category": category, "segment": segment,
+                "demand_units": demand[:, sim["days"]].sum(axis=1),
                 "short_units": sim["short"].sum(axis=1), "avg_on_hand": sim["held"].mean(axis=1),
                 "stockout_cost": (sim["short"] * cu).sum(axis=1), "holding_cost": (sim["held"] * h).sum(axis=1),
-                "cycles_no_stockout": cycle_ok, "series": 1})
-            out.append(df.groupby("category").sum().reset_index().assign(fold=fold, policy=name))
+                "cycles_no_stockout": cycle_ok, "series": 1}))
     df = pd.concat(out, ignore_index=True)
     df["total_cost"] = df["stockout_cost"] + df["holding_cost"]
     return df
 
 
-def summarise(df: pd.DataFrame, by=("policy",)) -> pd.DataFrame:
+def summarise(df: pd.DataFrame) -> pd.DataFrame:
     """Totals over folds. fill_rate = units served / units demanded."""
-    s = df.groupby(list(by), sort=False).sum(numeric_only=True)
+    s = df.groupby("policy", sort=False).sum(numeric_only=True)
     s["fill_rate"] = 1 - s["short_units"] / s["demand_units"]
     s["cycle_service"] = s["cycles_no_stockout"] / s["series"]
     s["avg_on_hand"] = s["avg_on_hand"] / df["fold"].nunique()
-    return s[["stockout_cost", "holding_cost", "total_cost", "fill_rate", "cycle_service", "avg_on_hand"]]
+    bound = df.loc[df["policy"] == "perfect_forecast", "total_cost"].sum()
+    s["cost_of_error"] = s["total_cost"] - bound  # what a perfect forecast would have saved
+    return s[["stockout_cost", "holding_cost", "total_cost", "cost_of_error",
+              "fill_rate", "cycle_service", "avg_on_hand"]]
+
+
+def savings_interval(df: pd.DataFrame, model: str, n_boot: int = 2000, seed: int = 0) -> pd.DataFrame:
+    """Percent total cost saved by `model` vs every other policy, 95% CI from resampling whole items.
+
+    Captures which items happen to be in the range, not how results vary between seasons.
+    """
+    cost = df.pivot_table(index="item_id", columns="policy", values="total_cost", aggfunc="sum")
+    rng = np.random.default_rng(seed)
+    weights = rng.multinomial(len(cost), np.full(len(cost), 1 / len(cost)), size=n_boot)
+    boot = pd.DataFrame(weights @ cost.to_numpy(), columns=cost.columns)
+    rows = []
+    for other in cost.columns.drop([model, "perfect_forecast"]):
+        b = 100 * (1 - boot[model] / boot[other])
+        rows.append((other, 100 * (1 - cost[model].sum() / cost[other].sum()), *b.quantile([0.025, 0.975])))
+    return pd.DataFrame(rows, columns=["compared_to", "saving_pct", "ci_low", "ci_high"])
 
 
 def scenarios(costs: dict):
@@ -142,11 +168,18 @@ def main() -> None:
     for name, c in scenarios(costs):
         df = run(panel, cfg, c)
         if name == "base":
-            df.to_csv(REPORTS / "inventory_detail.csv", index=False, float_format="%.4f")
+            detail = df.drop(columns=["item_id", "segment"]).groupby(["fold", "policy", "category"], sort=False).sum()
+            detail.to_csv(REPORTS / "inventory_detail.csv", float_format="%.4f")
+            seg = df.pivot_table(index="segment", columns="policy", values="total_cost", aggfunc="sum")
+            seg.insert(0, "series_folds", df[df["policy"] == "lightgbm"].groupby("segment").size())
+            seg.to_csv(REPORTS / "cost_by_segment.csv", float_format="%.2f")
+            print(seg.round(0).to_string())
+            ci = savings_interval(df, "lightgbm")
+            ci.to_csv(REPORTS / "savings_ci.csv", index=False, float_format="%.3f")
+            print(ci.round(2).to_string())
             summary = summarise(df)
             summary.to_csv(REPORTS / "inventory_summary.csv", float_format="%.4f")
             print(summary.round(3).to_string())
-            print(summarise(df, ("category", "policy")).round(3).to_string())
             by_fold = df.pivot_table(index="fold", columns="policy", values="total_cost", aggfunc="sum")
             print(by_fold.round(0).to_string())
         sens.append(summarise(df)["total_cost"].rename(name))

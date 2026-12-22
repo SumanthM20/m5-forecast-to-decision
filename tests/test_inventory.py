@@ -65,3 +65,10 @@ def test_too_long_lead_time_rejected():
 def test_sigma_is_rmse_with_fallback():
     s = error_sigma(np.array([[1.0, 3.0], [np.nan, np.nan]]), np.zeros((2, 2)))
     assert s[0] == pytest.approx(np.sqrt(5)) and s[1] == s[0]
+
+
+def test_min_level_restocks_items_with_zero_forecast():
+    demand, zero = np.ones((1, 28)), np.zeros((1, 28))
+    args = (demand, zero, np.zeros(1), np.zeros(1), 7, 3)
+    assert simulate(*args)["sold"].sum() == 0
+    assert simulate(*args, min_level=2)["sold"].sum() == 6  # 2 units in each of 3 cycles

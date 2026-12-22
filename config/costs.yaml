@@ -13,10 +13,12 @@ holding_rate_per_day:
 review_period_days: 7     # one order per week
 lead_time_days: 3         # order placed after close on day t is on the shelf before opening on day t+4
 initial_days_of_cover: 5  # same starting stock for every model: 5 days of the last 28-day mean
+min_shelf_units: 0        # floor on the order-up-to level; real stores often keep a minimum display
 
-# Multipliers for the sensitivity table (one assumption changed at a time).
+# Alternatives for the sensitivity table (one assumption changed at a time).
 sensitivity:
   gross_margin: [0.15, 0.35]
   goodwill_rate: [0.0, 0.3]
   holding_multiplier: [0.5, 2.0]
   lead_time_days: [1, 7]
+  min_shelf_units: [1, 3]
