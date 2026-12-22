@@ -1,0 +1,22 @@
+# Every cost and policy assumption used by the inventory simulation.
+# M5 contains prices but NO costs, margins, lead times or stock levels. These are assumptions, not Walmart data.
+
+gross_margin: 0.25        # share of price earned per unit sold; unit cost = (1 - margin) * price
+goodwill_rate: 0.10       # extra loss per unit short, as share of price (customer annoyance, lost basket)
+
+# Cost of holding one unit for one day, as a share of unit cost (capital, space, spoilage, markdown).
+holding_rate_per_day:
+  FOODS: 0.010            # perishable, so mostly spoilage
+  HOUSEHOLD: 0.002
+  HOBBIES: 0.002
+
+review_period_days: 7     # one order per week
+lead_time_days: 3         # order placed after close on day t is on the shelf before opening on day t+4
+initial_days_of_cover: 5  # same starting stock for every model: 5 days of the last 28-day mean
+
+# Multipliers for the sensitivity table (one assumption changed at a time).
+sensitivity:
+  gross_margin: [0.15, 0.35]
+  goodwill_rate: [0.0, 0.3]
+  holding_multiplier: [0.5, 2.0]
+  lead_time_days: [1, 7]
