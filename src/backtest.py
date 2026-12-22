@@ -26,7 +26,7 @@ from src.models import (
 
 MODELS = ["seasonal_naive", "moving_average", "ets_top_down", "lightgbm"]
 BASELINES = {"seasonal_naive": seasonal_naive, "moving_average": moving_average, "ets_top_down": ets_top_down}
-OBJECTIVE = {"objective": "tweedie", "tweedie_variance_power": 1.1}
+OBJECTIVE = {"objective": "l2"}  # chosen by src.tune on the calibration window, see reports/tuning.csv
 
 
 def origins(cfg: dict) -> list[int]:
