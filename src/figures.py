@@ -116,10 +116,12 @@ def coverage_plot(cov) -> None:
     finish(fig, "05_interval_coverage.png", "80% interval: the upper bound is accurate, zeros inflate coverage")
 
 
-def sensitivity(sens) -> None:
+def sensitivity(sens, curve) -> None:
+    scale = curve[curve["safety_scale"] != 1].pivot(index="safety_scale", columns="policy", values="total_cost")
+    sens = pd.concat([sens, scale.set_axis([f"safety stock x{k:g}" for k in scale.index])])
     saving = 100 * (1 - sens["lightgbm"] / sens["moving_average"])
     names = {"base": "Base case"}
-    fig, ax = plt.subplots(figsize=(8, 4))
+    fig, ax = plt.subplots(figsize=(8, 5.6))
     s = saving[::-1]
     ax.barh([names.get(i, i.replace("_", " ").replace("=", " = ")) for i in s.index], s, height=0.55,
             color=[INK if i == "base" else BLUE for i in s.index])
@@ -128,7 +130,7 @@ def sensitivity(sens) -> None:
     ax.axvline(0, color=GREY, lw=1)
     ax.set_xlabel("Total cost saved by LightGBM vs moving average")
     ax.grid(axis="x")
-    finish(fig, "06_cost_sensitivity.png", "Does the saving survive different cost assumptions?")
+    finish(fig, "06_cost_sensitivity.png", "Does the saving survive different assumptions?")
 
 
 if __name__ == "__main__":
@@ -139,5 +141,6 @@ if __name__ == "__main__":
     costs(pd.read_csv(REPORTS / "inventory_summary.csv", index_col="policy"))
     service_curve(pd.read_csv(REPORTS / "service_curve.csv"))
     coverage_plot(pd.read_csv(REPORTS / "interval_coverage.csv"))
-    sensitivity(pd.read_csv(REPORTS / "inventory_sensitivity.csv", index_col="scenario"))
+    sensitivity(pd.read_csv(REPORTS / "inventory_sensitivity.csv", index_col="scenario"),
+                pd.read_csv(REPORTS / "service_curve.csv"))
     print("\n".join(sorted(p.name for p in FIG.glob("*.png"))))
