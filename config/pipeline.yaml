@@ -1,0 +1,31 @@
+# Which slice of M5 to use. Empty list = no filter.
+subset:
+  states: [CA]        # CA, TX, WI
+  stores: []          # e.g. [CA_1]
+  categories: []      # FOODS, HOUSEHOLD, HOBBIES
+
+backtest:
+  horizon: 28
+  last_day: 1941      # last day with known sales (d_1941 = 2016-05-22)
+  n_folds: 4          # scored folds; one extra earlier window is used only for tuning/calibration
+
+lightgbm:
+  n_train_origins: 13   # training origins, 28 days apart (about one year of targets)
+  row_fraction: 0.5     # random share of training rows kept (memory)
+  seed: 42
+  num_threads: 0        # 0 = all cores
+  rounds: 400
+  params:
+    learning_rate: 0.05
+    num_leaves: 127
+    min_data_in_leaf: 200
+    feature_fraction: 0.7
+    bagging_fraction: 0.8
+    bagging_freq: 1
+    lambda_l2: 1.0
+    max_bin: 127
+
+intervals:
+  lower: 0.1            # 80% prediction interval
+  upper: 0.9
+  rounds: 200
