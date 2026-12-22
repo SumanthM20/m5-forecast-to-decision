@@ -1,0 +1,4 @@
+category,target,ets_top_down,lightgbm,lightgbm_quantile_ss,moving_average,perfect_forecast,seasonal_naive
+FOODS,0.8696,0.8476,0.8623,0.8685,0.8560,1.0000,0.8488
+HOBBIES,0.9709,0.9403,0.9594,0.9608,0.9418,1.0000,0.9463
+HOUSEHOLD,0.9709,0.9335,0.9511,0.9555,0.9363,1.0000,0.9418

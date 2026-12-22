@@ -51,7 +51,7 @@ def simulate(demand, forecast, safety, initial, review: int, lead: int, min_leve
     on_hand = initial.astype(float).copy()
     pipeline = np.zeros((len(demand), lead + cycles * review + 1))  # units arriving before opening of day t
     start = lead + 1
-    sold, short, held = [], [], []
+    sold, short, held, levels = [], [], [], []
     for t in range(0, lead + cycles * review + 1):
         if t > 0:
             on_hand += pipeline[:, t]
@@ -64,9 +64,11 @@ def simulate(demand, forecast, safety, initial, review: int, lead: int, min_leve
         if t % review == 0 and t // review < cycles:
             target = np.ceil(forecast[:, t : t + lead + review].sum(axis=1) + safety - 1e-6)
             target = np.maximum(target, min_level)
+            levels.append(target)
             position = on_hand + pipeline[:, t + 1 :].sum(axis=1)
             pipeline[:, t + lead + 1] += np.maximum(target - position, 0)
     return {"sold": np.stack(sold, 1), "short": np.stack(short, 1), "held": np.stack(held, 1),
+            "levels": np.stack(levels, 1),
             "days": slice(start - 1, start - 1 + cycles * review)}
 
 
@@ -116,6 +118,7 @@ def run(panel, cfg: dict, costs: dict, safety_scale: float = 1.0) -> pd.DataFram
                 "demand_units": demand[:, sim["days"]].sum(axis=1),
                 "short_units": sim["short"].sum(axis=1), "avg_on_hand": sim["held"].mean(axis=1),
                 "stockout_cost": (sim["short"] * cu).sum(axis=1), "holding_cost": (sim["held"] * h).sum(axis=1),
+                "zero_level": (sim["levels"] == 0).all(axis=1),
                 "cycles_no_stockout": cycle_ok, "series": 1}))
     df = pd.concat(out, ignore_index=True)
     df["total_cost"] = df["stockout_cost"] + df["holding_cost"]
@@ -150,6 +153,33 @@ def savings_interval(df: pd.DataFrame, model: str, n_boot: int = 2000, seed: int
     return pd.DataFrame(rows, columns=["compared_to", "saving_pct", "ci_low", "ci_high"])
 
 
+def savings_by_fold(df: pd.DataFrame, model: str) -> pd.DataFrame:
+    cost = df.pivot_table(index="fold", columns="policy", values="total_cost", aggfunc="sum")
+    others = cost.columns.drop([model, "perfect_forecast"])
+    return 100 * (1 - cost[[model]].to_numpy() / cost[others])
+
+
+def saving_breakdown(df: pd.DataFrame, model: str, other: str) -> pd.DataFrame:
+    """Where the saving comes from: by sales trend, and whether `other` had an order-up-to level of 0."""
+    a = df[df["policy"] == other].reset_index(drop=True)  # run() keeps the same series order per policy
+    b = df[df["policy"] == model].reset_index(drop=True)
+    a["saving"] = a["total_cost"] - b["total_cost"]
+    a["sold_later"] = a["demand_units"] > 0
+    out = a.groupby(["segment", "zero_level"]).agg(
+        series_folds=("saving", "size"), sold_later=("sold_later", "sum"), saving=("saving", "sum"))
+    out["saving_share_pct"] = 100 * out["saving"] / out["saving"].sum()
+    return out
+
+
+def service_by_category(df: pd.DataFrame, costs: dict) -> pd.DataFrame:
+    """Share of order cycles without a stockout, next to the newsvendor target."""
+    g = df.groupby(["category", "policy"])[["cycles_no_stockout", "series"]].sum()
+    out = (g["cycles_no_stockout"] / g["series"]).unstack()
+    z = safety_factor(out.index.to_numpy(), costs)
+    out.insert(0, "target", [NormalDist().cdf(v) for v in z])
+    return out
+
+
 def scenarios(costs: dict):
     yield "base", costs
     for key, values in costs["sensitivity"].items():
@@ -168,12 +198,18 @@ def main() -> None:
     for name, c in scenarios(costs):
         df = run(panel, cfg, c)
         if name == "base":
-            detail = df.drop(columns=["item_id", "segment"]).groupby(["fold", "policy", "category"], sort=False).sum()
+            detail = df.drop(columns=["item_id", "segment", "zero_level"])
+            detail = detail.groupby(["fold", "policy", "category"], sort=False).sum()
             detail.to_csv(REPORTS / "inventory_detail.csv", float_format="%.4f")
             seg = df.pivot_table(index="segment", columns="policy", values="total_cost", aggfunc="sum")
             seg.insert(0, "series_folds", df[df["policy"] == "lightgbm"].groupby("segment").size())
             seg.to_csv(REPORTS / "cost_by_segment.csv", float_format="%.2f")
             print(seg.round(0).to_string())
+            for table, name_ in [(savings_by_fold(df, "lightgbm"), "savings_by_fold"),
+                                 (saving_breakdown(df, "lightgbm", "moving_average"), "saving_breakdown"),
+                                 (service_by_category(df, c), "service_by_category")]:
+                table.to_csv(REPORTS / f"{name_}.csv", float_format="%.4f")
+                print(table.round(3).to_string())
             ci = savings_interval(df, "lightgbm")
             ci.to_csv(REPORTS / "savings_ci.csv", index=False, float_format="%.3f")
             print(ci.round(2).to_string())

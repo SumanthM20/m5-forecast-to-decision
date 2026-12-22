@@ -1,7 +1,8 @@
 import numpy as np
+import pandas as pd
 import pytest
 
-from src.inventory import error_sigma, safety_factor, simulate, unit_costs
+from src.inventory import error_sigma, safety_factor, saving_breakdown, simulate, unit_costs
 
 COSTS = {"gross_margin": 0.25, "goodwill_rate": 0.10, "holding_rate_per_day": {"FOODS": 0.01, "HOBBIES": 0.002},
          "review_period_days": 7, "lead_time_days": 3}
@@ -72,3 +73,13 @@ def test_min_level_restocks_items_with_zero_forecast():
     args = (demand, zero, np.zeros(1), np.zeros(1), 7, 3)
     assert simulate(*args)["sold"].sum() == 0
     assert simulate(*args, min_level=2)["sold"].sum() == 6  # 2 units in each of 3 cycles
+
+
+def test_saving_breakdown_pairs_series_and_splits_zero_levels():
+    df = pd.DataFrame({"policy": ["ma", "ma", "gbm", "gbm"], "segment": ["stopped"] * 4,
+                       "zero_level": [True, False, False, False], "demand_units": [5, 0, 5, 0],
+                       "total_cost": [10.0, 4.0, 4.0, 2.0]})
+    out = saving_breakdown(df, "gbm", "ma")
+    assert out.loc[("stopped", True), "saving"] == 6 and out.loc[("stopped", False), "saving"] == 2
+    assert out.loc[("stopped", True), "sold_later"] == 1
+    assert out["saving_share_pct"].sum() == pytest.approx(100)

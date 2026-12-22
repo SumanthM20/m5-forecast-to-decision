@@ -1,0 +1,6 @@
+segment,zero_level,series_folds,sold_later,saving,saving_share_pct
+falling (<0.5x half-year mean),False,3163,2631,6384.0136,29.6964
+no sales in last 28 days,False,1323,677,1445.1552,6.7224
+no sales in last 28 days,True,2380,1166,7744.9521,36.0271
+rising (>1.5x half-year mean),False,7410,7110,2200.9376,10.2381
+stable,False,34508,33727,3722.5364,17.3161
