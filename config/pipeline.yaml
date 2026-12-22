@@ -13,11 +13,11 @@ lightgbm:
   n_train_origins: 13   # training origins, 28 days apart (about one year of targets)
   row_fraction: 0.5     # random share of training rows kept (memory)
   seed: 42
-  num_threads: 0        # 0 = all cores
+  num_threads: 8        # 0 = all cores; 8 was faster than 16 on a laptop with mixed core types
   rounds: 400
   params:
     learning_rate: 0.05
-    num_leaves: 127
+    num_leaves: 63
     min_data_in_leaf: 200
     feature_fraction: 0.7
     bagging_fraction: 0.8
