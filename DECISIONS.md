@@ -82,10 +82,12 @@ plain English at the end.
 
 ### 12. Squared-error loss, 400 rounds
 - **Alternatives:** Tweedie and Poisson losses, both natural for counts and popular in M5.
+- **Values tried:** each loss at 100, 200, 300 and 400 rounds, 12 combinations in total. All folds were then trained
+  with squared error at 400 rounds.
 - **Why:** the three losses were compared on the tuning window by WRMSSE averaged over the three levels.
   Squared error scored 0.673, Poisson 0.703 and Tweedie 0.723 at their best. Item-level scores were almost equal
   (0.807 to 0.812). The gap came from totals, where Poisson and Tweedie under-forecast more.
-- **Tradeoff:** 400 was the largest value tried and still the best, so more rounds might help slightly. Only
+- **Tradeoff:** 400 was the largest value tried and still the best for squared error, so the optimum may lie higher. Only
   loss and rounds were tuned, on one window. See `reports/tuning.csv`.
 
 ### 13. One year of training dates, half the rows
@@ -112,6 +114,11 @@ plain English at the end.
   arrives, which is 7 + 3 = 10 days. Shoppers who find an empty shelf usually do not wait, so sales are lost.
 - **Detail:** only days 4 to 24 of each fold are scored. These are three complete order cycles, so no order needs a
   forecast beyond 28 days. All models start with the same stock.
+- **Forecasts are not refreshed.** Orders are placed on days 0, 7 and 14, and all three read from the single forecast
+  made at the fold origin. The alternative is to forecast again before each order. One forecast per fold keeps the
+  simulation on the same 28-day forecasts that the accuracy metrics score, and avoids retraining three times as often.
+- **What could go wrong:** later orders use staler information than a real store would have. This may favour LightGBM,
+  because a refreshed moving average would notice a stopped item selling again.
 - **Tradeoff:** no case packs, minimum orders, shelf limits or expiry dates.
 
 ### 16. Safety stock from each model's own past errors
@@ -125,7 +132,16 @@ plain English at the end.
 - **Alternatives:** choose 95% for everything.
 - **Why:** the newsvendor rule balances the cost of being one unit short (Cu) against holding one spare unit for a
   week (Co): target = Cu / (Cu + Co). This gives 87% for food and 97% for the rest. Food is lower because it spoils.
-- **Check:** in the LightGBM simulation, 86% of food cycles had no stockout, close to the 87% target.
+- **Check against the target** (share of order cycles with no stockout, `reports/service_by_category.csv`):
+
+| Category | Target | LightGBM | LightGBM + quantile | Moving average | ETS | Seasonal naive |
+|---|---|---|---|---|---|---|
+| Food | 87.0% | 86.2% | 86.8% | 85.6% | 84.8% | 84.9% |
+| Household | 97.1% | 95.1% | 95.6% | 93.6% | 93.3% | 94.2% |
+| Hobbies | 97.1% | 95.9% | 96.1% | 94.2% | 94.0% | 94.6% |
+
+  Every policy falls short, by more at the 97% targets than for food. Likely reasons are that demand has a longer
+  right tail than the normal curve, and that error estimated from 28 days is noisy. Neither was tested separately.
 
 ### 18. Cost assumptions
 All are in `config/costs.yaml`, and none come from Walmart.
@@ -137,7 +153,8 @@ All are in `config/costs.yaml`, and none come from Walmart.
 | Food holding cost | 1% of unit cost per day | mostly spoilage |
 | Other holding cost | 0.2% per day | capital, space and markdown |
 
-**What could go wrong:** these set the dollar totals. The sensitivity table varies each one, and the service curve
+**What could go wrong:** these set the dollar totals. The sensitivity table varies each one, giving savings of 5.3% to
+10.6%. Scaling safety stock from 0.25x to 2x gives 3.6% to 8.6%, so the full range is 3.6% to 10.6%. The service curve
 (figure 4) compares stock and service without using dollar totals, though the balance of safety stock between
 categories still follows from the cost ratios.
 
@@ -155,8 +172,10 @@ isolates what forecast errors cost.
 ## Results in plain English
 
 **Accuracy.** LightGBM was the most accurate on average at every level by WRMSSE. The lead over ETS was modest: 1.7%
-for single items and 7.5% for the total. In fold 1, ETS beat it at store and total level. A simple statistical
-model on aggregated data is a serious competitor here.
+for single items and 7.5% for the total. It was not consistent. In fold 1, ETS won at store and total level, and also
+on item-store RMSSE (0.7101 vs 0.7116) and MAE (1.056 vs 1.071). LightGBM's MAE in that fold was even slightly worse
+than the moving average's (1.069). ETS had the lower item-store MAE in fold 2 as well. A simple statistical model on
+aggregated data is a serious competitor here.
 
 **Why levels differ.** The moving average is decent for single items and the worst for totals. For one item, noise
 hides the weekly pattern. Added over thousands of items, noise cancels and the missing weekend peak is exposed.
@@ -164,6 +183,14 @@ hides the weekly pattern. Added over thousands of items, noise cancels and the m
 **Cost.** LightGBM cost $258k, against $280k for the moving average and $298k for seasonal naive. Compared with the
 moving average, stockout cost fell 13% and holding cost fell 4%. After subtracting the unavoidable $74k, the cost of
 forecast error fell from $206k to $184k, or 10%.
+
+**Fold by fold.** LightGBM was cheaper in every fold, by 5.3%, 7.5%, 8.5% and 9.4% against the moving average
+(`reports/savings_by_fold.csv`).
+
+**What the confidence interval means.** The 95% interval of 6.5% to 8.8% comes from resampling the 3,049 items 2,000
+times with replacement, keeping each item's stores and folds together. Forecasts and folds stay fixed. It does not
+capture variation over time, such as another season or year. With four consecutive folds, that uncertainty cannot be
+estimated well, and the real uncertainty is wider than the interval.
 
 **Accuracy is not cost.** ETS was more accurate than the moving average, but no cheaper. The policy uses 10-day
 sums, where getting the weekday right matters less. ETS also shares the moving average's blind spot, described next.
@@ -177,9 +204,19 @@ sums, where getting the weekday right matters less. ETS also shares the moving a
 | Rising to over 1.5x the half-year mean | 15% | $2.2k |
 | Stable | 71% | $3.7k |
 
-A stopped item has a 28-day mean of zero. The moving average forecasts zero, its past error is also zero, and the
-policy orders nothing. If the item sells again, every sale is lost. LightGBM looks at longer history and keeps
-some stock. A plausible cause is an item that was out of stock and came back, but M5 cannot confirm it.
+Together, the first two groups give 72% of the saving, for two different reasons:
+
+- **Stopped items (43% of the saving).** The moving average forecasts zero for all 3,703 of these cases (one series in
+  one fold). That does not always mean no order, because safety stock depends on errors in the previous window. If the
+  item sold shortly before that window, the past error is above zero.
+  - In 2,380 cases (64%) the past error is also zero, so the order-up-to level is 0 and nothing is ordered. In 1,166 of
+    these the item sold again and every sale was lost. These cases give 36% of the total saving.
+  - In the other 1,323 cases the policy keeps some safety stock. They give only 7% of the saving.
+- **Falling items (30% of the saving).** The order-up-to level is never zero here. It is just too low: the moving
+  average projects the recent slump forward, and demand often recovers.
+
+LightGBM looks at longer history and keeps more stock in both groups. A plausible cause is an item that was out of stock and came back, but M5
+cannot confirm it. The split is in `reports/saving_breakdown.csv`.
 
 This matters for honesty. A store with a minimum-display rule would avoid part of that loss without any machine
 learning. With a floor of 1 unit the saving is 6.7%, and with 3 units it is 5.3%.

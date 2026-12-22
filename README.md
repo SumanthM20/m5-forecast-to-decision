@@ -6,7 +6,8 @@ compares the simulated cost of stockouts and excess stock.
 
 **Result:** LightGBM cut simulated inventory cost by **7.7%** against a 28-day moving average (95% CI 6.5% to
 8.8%) and by **13.5%** against a seasonal naive forecast. The dollar figures rest on assumed margins and
-holding costs, because M5 contains none. The saving stayed between 5.3% and 10.6% in every alternative tested.
+holding costs, because M5 contains none. Across 16 alternative settings the saving against the moving average
+ranged from **3.6% to 10.6%**. The low end is a policy with only a quarter of the safety stock.
 
 ![Cost by model](reports/figures/03_inventory_cost.png)
 
@@ -31,14 +32,43 @@ What the numbers say:
 
 - **Accuracy and cost do not rank models the same way.** ETS beats the moving average on accuracy at every
   level, yet costs the same.
-- **LightGBM's accuracy lead over ETS is small.** It is 1.7% at item-store level, and MAE is nearly tied. ETS
-  was better at store and total level in fold 1, and has slightly lower store-level MAE (280.0 vs 281.5).
+- **LightGBM's accuracy lead over ETS is small and not consistent.** It is 1.7% on item-store WRMSSE. In fold 1,
+  ETS was better at store and total level, and also on item-store RMSSE (0.7101 vs 0.7116) and MAE (1.056 vs
+  1.071). ETS also had the lower item-store MAE in fold 2. LightGBM won item-store WRMSSE in all four folds.
 - **Most of the saving comes from a minority of items.** About 72% of the saving against the moving average comes
-  from the 14% of series whose sales had stopped or more than halved. The moving average forecasts zero for
-  a stopped item, so the policy never reorders it. If stores always stock at least 3 units, the saving falls
-  to 5.3%.
+  from 14% of series: 43% from items with no sales in the last 28 days, and 30% from items whose sales had more
+  than halved (shares are rounded). The moving average orders too little for both, and nothing at all for 64% of the stopped ones.
+  If stores always stock at least 3 units, the saving falls to 5.3%.
 - **The 80% interval covers 87% of outcomes.** The upper bound, which matters for stock, is close to nominal:
   10.7% of days exceed it, against a target of 10%.
+
+### Saving in each fold
+
+Total simulated cost saved by LightGBM:
+
+| Fold (forecast start) | vs moving average | vs ETS | vs seasonal naive |
+|---|---|---|---|
+| 1 (1 Feb 2016) | 5.3% | 5.2% | 11.2% |
+| 2 (29 Feb 2016) | 7.5% | 6.8% | 13.6% |
+| 3 (28 Mar 2016) | 8.5% | 10.3% | 15.5% |
+| 4 (25 Apr 2016) | 9.4% | 9.2% | 13.7% |
+| All | 7.7% | 7.9% | 13.5% |
+
+The 95% CI resamples the 3,049 items with replacement, keeping each item's stores and folds together. It shows how
+much the result depends on which items are in the range. It does **not** capture variation over time: the four
+folds are fixed, consecutive and from one season. The spread in this table is the only evidence on that.
+
+### Service level against target
+
+Share of order cycles with no stockout. The target is the newsvendor ratio from the cost assumptions.
+
+| Category | Target | LightGBM | Moving average | ETS | Seasonal naive |
+|---|---|---|---|---|---|
+| Food | 87.0% | 86.2% | 85.6% | 84.8% | 84.9% |
+| Household | 97.1% | 95.1% | 93.6% | 93.3% | 94.2% |
+| Hobbies | 97.1% | 95.9% | 94.2% | 94.0% | 94.6% |
+
+Every model falls short of its target. LightGBM comes closest in all three categories.
 
 | Accuracy by level | Service per unit of stock |
 |---|---|
@@ -66,9 +96,11 @@ this repository. The default subset is California: 4 stores and 3,049 items. Cha
 3. **Models.** Seasonal naive, 28-day moving average, ETS per store-department split down to items, and one global
    LightGBM with lag, rolling, weekday, price, event and SNAP features. Every sales feature stops at the
    forecast date.
+   Training used squared-error loss and 400 rounds, the best of three losses and 100, 200, 300 or 400 rounds.
 4. **Intervals.** LightGBM quantile models at 10% and 90%, with conformal calibration on the previous window.
-5. **Inventory simulation.** Weekly orders, 3-day lead time, lost sales. Each model's safety stock depends on
-   its own errors in the previous window. All cost assumptions are in
+5. **Inventory simulation.** Weekly orders, 3-day lead time, lost sales. All three orders in a fold use the one
+   forecast made at its start. Each model's safety stock depends on its own errors in the previous window. All
+   cost assumptions are in
    [`config/costs.yaml`](config/costs.yaml).
 
 Reasoning and alternatives: [DECISIONS.md](DECISIONS.md).
@@ -112,8 +144,11 @@ reports/     result tables (CSV) and figures
 - **Costs are assumptions.** The percentage comparison is more reliable than the dollar amounts.
 - **Sales are not demand.** An out-of-stock day is recorded as low or zero sales, and M5 does not flag it.
 - **One season, one state.** The folds cover February to May 2016. Holiday performance is untested. The
-  confidence interval reflects which items are in the range, not variation between seasons.
-- **Forecasts are not refreshed.** Weekly orders within a fold all use the forecast made at its start.
+  confidence interval does not capture variation over time.
+- **Forecasts are not refreshed.** The orders on days 0, 7 and 14 of a fold all use the forecast made on day 0.
+  A real store would update it weekly. That would let the moving average notice a stopped item selling again, so
+  the saving could be smaller.
+- **Limited tuning.** 400 rounds was the largest value tried and still the best for the chosen loss.
 - **Simple safety stock.** The formula assumes normal, independent daily errors, which slow-moving items violate.
 - **WRMSSE here is a reduced version** using 3 levels, not the 12 in the competition. It cannot be compared with
   the Kaggle leaderboard.
