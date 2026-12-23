@@ -153,3 +153,9 @@ reports/     result tables (CSV) and figures
 - **Simple safety stock.** The formula assumes normal, independent daily errors, which slow-moving items violate.
 - **WRMSSE here is a reduced version** using 3 levels, not the 12 in the competition. It cannot be compared with
   the Kaggle leaderboard.
+
+## License
+
+The code is available under the [MIT License](LICENSE). The M5 data is not covered by it: the data follows the
+[Kaggle competition rules](https://www.kaggle.com/competitions/m5-forecasting-accuracy/rules) and is not in this
+repository.
